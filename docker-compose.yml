@@ -1,0 +1,30 @@
+# Search infrastructure for the benchmark corpora (adapted from ehr-analysis).
+#
+#   docker compose up -d --wait   -> Meilisearch on 127.0.0.1:7711
+#   scripts/model-up.sh           -> the embedding model behind it (vLLM, GPU)
+#
+# Settings come from .env (see .env.example).
+name: deepresearch
+
+services:
+  # Search over the generated corpus metadata. Reached only from this machine.
+  # It calls the embedding model (scripts/model-up.sh) at http://deepresearch-embed:8000.
+  meilisearch:
+    image: getmeili/meilisearch:v1.15
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:${MEILISEARCH_PORT:-7711}:7700" # loopback only
+    volumes:
+      - meilidata:/meili_data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  meilidata:

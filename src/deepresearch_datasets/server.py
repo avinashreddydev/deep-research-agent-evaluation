@@ -1,6 +1,6 @@
 """FastAPI server exposing the three research-agent tools over the enriched corpus.
 
-    POST /{corpus}/search   find documents: title, handle, description, keywords
+    POST /{corpus}/search   find documents: title, url, description, keywords
     POST /{corpus}/open     read one document in full
     POST /{corpus}/find     locate a string inside one document
 
@@ -23,12 +23,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from . import corpus_store
+from .datasets_api import router as datasets_router
 from .index import EMBEDDER_NAME, client, has_embedder
 from .rewrite import load_dotenv
 
 HANDLE_PREFIX = "renux://"
 
 app = FastAPI(title="Corpus search tools", version="0.1.0")
+app.include_router(datasets_router)
 _state: dict = {}
 
 
@@ -85,10 +87,22 @@ class OpenRequest(BaseModel):
 
 
 class FindRequest(BaseModel):
-    handle: str
-    query: str
+    handle: str = ""
+    url: str = ""  # same value as `handle`
+    txt: str = ""  # the string to look for
+    query: str = ""  # same value as `txt`
     context_chars: int = Field(400, ge=0, le=4000)
     max_occurrences: int = Field(10, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _one_reference(self) -> "FindRequest":
+        if not self.handle and not self.url:
+            raise ValueError("one of 'url' or 'handle' is required")
+        self.handle = self.handle or self.url
+        if not self.txt and not self.query:
+            raise ValueError("one of 'txt' or 'query' is required")
+        self.query = self.query or self.txt
+        return self
 
 
 @app.get("/health")
@@ -133,11 +147,12 @@ def search(corpus: str, body: SearchRequest) -> dict:
                 snippet = snippet[: body.max_snippet_len]
             merged[docid] = {
                 "id": docid,
+                "url": make_handle(corpus, docid),
                 "handle": make_handle(corpus, docid),
                 "title": hit.get("title") or docid,
                 "snippet": snippet,
                 "keywords": hit.get("keywords") or [],
-                "url": hit.get("url"),
+                "source_url": hit.get("url"),
                 "score": hit.get("_rankingScore"),
             }
     mode = "hybrid" if "hybrid" in params and body.semantic_ratio < 1 else ("vector" if "hybrid" in params else "keyword")
@@ -157,9 +172,10 @@ def open_document(corpus: str, body: OpenRequest) -> dict:
         content = "\n".join(f"{i}: {line}" for i, line in enumerate(content.split("\n"), 1))
     return {
         "id": doc.id,
+        "url": make_handle(corpus, doc.id),
         "handle": make_handle(corpus, doc.id),
         "title": doc.title,
-        "url": doc.meta.get("url"),
+        "source_url": doc.meta.get("url"),
         "description": doc.meta.get("description"),
         "keywords": doc.meta.get("keywords", []),
         "total_chars": len(doc.body),
@@ -191,8 +207,10 @@ def find(corpus: str, body: FindRequest) -> dict:
         start = pos + len(needle)
     return {
         "id": doc.id,
+        "url": make_handle(corpus, doc.id),
         "handle": make_handle(corpus, doc.id),
         "title": doc.title,
+        "txt": body.query,
         "query": body.query,
         "total_occurrences": total,
         "occurrences": occurrences,

@@ -33,12 +33,11 @@ from .corpus_store import CORPORA, iter_documents
 from .rewrite import load_dotenv
 
 EMBEDDER_NAME = "default"
-SEARCHABLE = ["title", "keywords", "text"]
+# Keyword search matches the generated keywords only.
+SEARCHABLE = ["keywords"]
 FILTERABLE = ["language", "date", "author"]
-# What gets embedded for each document: its title, description and keywords.
-DOCUMENT_TEMPLATE = (
-    "{{doc.title}}\n{{doc.text}}\nKeywords: {{doc.keywords | join: ', '}}"
-)
+# Vector search embeds the generated title and description of each document.
+DOCUMENT_TEMPLATE = "{{doc.title}}\n{{doc.text}}"
 
 
 def client() -> meilisearch.Client:
@@ -95,6 +94,10 @@ def build(slug: str, *, use_embedder: bool, batch_size: int, limit: int) -> None
     embedder = embedder_config() if use_embedder else None
     if embedder:
         settings["embedders"] = {EMBEDDER_NAME: embedder}
+        try:  # Meilisearch before v1.13 keeps vector search behind a feature switch
+            meili.http.patch("experimental-features", {"vectorStore": True})
+        except meilisearch.errors.MeilisearchApiError:
+            pass  # newer versions have no such switch
     task = meili.wait_for_task(meili.index(slug).update_settings(settings).task_uid, timeout_in_ms=120_000)
     if task.status != "succeeded":
         sys.exit(f"applying settings failed: {task.error}")

@@ -1,0 +1,20 @@
+[project]
+name = "renux-client"
+version = "0.1.0"
+description = "Client for the deep research corpus API: search, open and find tools for agents, and the benchmark questions for evaluation harnesses."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["httpx>=0.27"]
+keywords = ["deep research", "retrieval", "agents", "benchmark"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[tool.uv.build-backend]
+module-name = "renux"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
